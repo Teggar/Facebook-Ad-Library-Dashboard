@@ -1,0 +1,80 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Doctolib Clone — Prenez rendez-vous en ligne</title>
+  <link rel="stylesheet" href="/css/style.css">
+</head>
+<body>
+  <header class="topbar">
+    <div class="container topbar-inner">
+      <a href="#/" class="logo">docto<span>lib</span> <em class="logo-badge">clone</em></a>
+      <nav class="topbar-nav">
+        <a href="#/rendez-vous" id="nav-appointments" class="nav-link hidden">Mes rendez-vous</a>
+        <span id="nav-user" class="nav-user hidden"></span>
+        <button id="btn-logout" class="btn btn-ghost hidden">Se déconnecter</button>
+        <button id="btn-login" class="btn btn-outline">Se connecter</button>
+        <button id="btn-register" class="btn btn-primary">S'inscrire</button>
+      </nav>
+    </div>
+  </header>
+
+  <main id="app"></main>
+
+  <footer class="footer">
+    <div class="container">
+      <p>Démo éducative inspirée de Doctolib — non affiliée à Doctolib SAS. Aucune donnée médicale réelle.</p>
+    </div>
+  </footer>
+
+  <!-- Modale d'authentification -->
+  <div id="auth-modal" class="modal-backdrop hidden">
+    <div class="modal">
+      <button class="modal-close" id="auth-close" aria-label="Fermer">×</button>
+      <div class="auth-tabs">
+        <button id="tab-login" class="auth-tab active">Se connecter</button>
+        <button id="tab-register" class="auth-tab">S'inscrire</button>
+      </div>
+      <p id="auth-error" class="form-error hidden"></p>
+
+      <form id="form-login" class="auth-form">
+        <label>Email <input type="email" name="email" required autocomplete="email"></label>
+        <label>Mot de passe <input type="password" name="password" required autocomplete="current-password"></label>
+        <button type="submit" class="btn btn-primary btn-block">Se connecter</button>
+      </form>
+
+      <form id="form-register" class="auth-form hidden">
+        <div class="form-row">
+          <label>Prénom <input type="text" name="first_name" required></label>
+          <label>Nom <input type="text" name="last_name" required></label>
+        </div>
+        <label>Email <input type="email" name="email" required autocomplete="email"></label>
+        <label>Téléphone (facultatif) <input type="tel" name="phone" autocomplete="tel"></label>
+        <label>Mot de passe (6 caractères min.) <input type="password" name="password" required minlength="6" autocomplete="new-password"></label>
+        <button type="submit" class="btn btn-primary btn-block">Créer mon compte</button>
+      </form>
+    </div>
+  </div>
+
+  <!-- Modale de confirmation de rendez-vous -->
+  <div id="booking-modal" class="modal-backdrop hidden">
+    <div class="modal">
+      <button class="modal-close" id="booking-close" aria-label="Fermer">×</button>
+      <h3>Confirmer le rendez-vous</h3>
+      <div id="booking-summary" class="booking-summary"></div>
+      <p id="booking-error" class="form-error hidden"></p>
+      <form id="form-booking">
+        <label>Motif de consultation (facultatif)
+          <input type="text" name="reason" placeholder="Ex : consultation de suivi" maxlength="200">
+        </label>
+        <button type="submit" class="btn btn-primary btn-block">Confirmer le rendez-vous</button>
+      </form>
+    </div>
+  </div>
+
+  <div id="toast" class="toast hidden"></div>
+
+  <script src="/js/app.js"></script>
+</body>
+</html>
