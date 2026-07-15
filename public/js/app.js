@@ -85,15 +85,26 @@ function logout(redirect = true) {
   if (redirect) location.hash = '#/';
 }
 
+function isDoctor() {
+  return state.user?.role === 'doctor';
+}
+
 function renderNav() {
   const logged = !!state.user;
+  const doctor = isDoctor();
   document.getElementById('btn-login').classList.toggle('hidden', logged);
   document.getElementById('btn-register').classList.toggle('hidden', logged);
   document.getElementById('btn-logout').classList.toggle('hidden', !logged);
-  document.getElementById('nav-appointments').classList.toggle('hidden', !logged);
+  document.getElementById('nav-appointments').classList.toggle('hidden', !logged || doctor);
+  document.getElementById('nav-pro').classList.toggle('hidden', logged);
+  document.getElementById('nav-pro-dashboard').classList.toggle('hidden', !doctor);
   const navUser = document.getElementById('nav-user');
   navUser.classList.toggle('hidden', !logged);
-  if (logged) navUser.textContent = `${state.user.first_name} ${state.user.last_name}`;
+  if (logged) {
+    navUser.textContent = doctor
+      ? `${state.user.title} ${state.user.first_name} ${state.user.last_name}`
+      : `${state.user.first_name} ${state.user.last_name}`;
+  }
 }
 
 function openAuth(tab = 'login') {
@@ -133,6 +144,10 @@ async function handleAuthSubmit(form, endpoint) {
 // ---------- Réservation ----------
 
 function startBooking(doctor, date, time) {
+  if (isDoctor()) {
+    toast('Connectez-vous avec un compte patient pour réserver un créneau.', 'error');
+    return;
+  }
   state.pendingBooking = { doctor, date, time };
   if (!state.user) {
     toast('Connectez-vous pour prendre rendez-vous.', 'error');
@@ -407,6 +422,260 @@ async function viewAppointments() {
   );
 }
 
+// ---------- Espace praticien ----------
+
+async function viewPro() {
+  if (isDoctor()) {
+    location.hash = '#/pro/agenda';
+    return;
+  }
+  await loadRefData();
+  app.innerHTML = `
+    <div class="pro-hero">
+      <div class="container">
+        <h1>Espace praticien</h1>
+        <p>Gérez votre agenda, vos horaires de consultation et votre profil.</p>
+      </div>
+    </div>
+    <div class="container section">
+      <div class="demo-hint">💡 Comptes de démonstration : <strong>prenom.nom@demo.fr</strong> / mot de passe <strong>demo123</strong> (ex : sophie.martin@demo.fr)</div>
+      <div class="pro-auth-grid">
+        <div class="pro-card">
+          <h3>Se connecter</h3>
+          <p id="pro-login-error" class="form-error hidden"></p>
+          <form id="form-pro-login">
+            <label>Email <input type="email" name="email" required autocomplete="email"></label>
+            <label>Mot de passe <input type="password" name="password" required autocomplete="current-password"></label>
+            <button type="submit" class="btn btn-primary btn-block">Se connecter</button>
+          </form>
+        </div>
+        <div class="pro-card">
+          <h3>Créer un compte praticien</h3>
+          <p id="pro-register-error" class="form-error hidden"></p>
+          <form id="form-pro-register">
+            <div class="form-row">
+              <label>Prénom <input type="text" name="first_name" required></label>
+              <label>Nom <input type="text" name="last_name" required></label>
+            </div>
+            <label>Spécialité
+              <select name="specialty_id" required>
+                ${state.specialties.map((s) => `<option value="${s.id}">${esc(s.name)}</option>`).join('')}
+              </select>
+            </label>
+            <div class="form-row">
+              <label>Ville <input type="text" name="city" required></label>
+              <label>Tarif (€) <input type="number" name="price" min="5" max="500" value="25" required></label>
+            </div>
+            <label>Adresse du cabinet <input type="text" name="address" required placeholder="12 rue Exemple, 75001 Paris"></label>
+            <label>Présentation (facultatif) <textarea name="bio" maxlength="1000"></textarea></label>
+            <label>Email <input type="email" name="email" required autocomplete="email"></label>
+            <label>Mot de passe (6 caractères min.) <input type="password" name="password" required minlength="6" autocomplete="new-password"></label>
+            <button type="submit" class="btn btn-primary btn-block">Créer mon compte</button>
+          </form>
+        </div>
+      </div>
+    </div>`;
+
+  const bindProForm = (formId, errorId, endpoint) => {
+    document.getElementById(formId).addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const body = Object.fromEntries(new FormData(e.target).entries());
+      try {
+        const data = await api(`/api/pro/${endpoint}`, { method: 'POST', body: JSON.stringify(body) });
+        setSession(data.token, data.doctor);
+        toast(`Bienvenue ${data.doctor.title} ${data.doctor.last_name} !`);
+        location.hash = '#/pro/agenda';
+      } catch (err) {
+        const el = document.getElementById(errorId);
+        el.textContent = err.message;
+        el.classList.remove('hidden');
+      }
+    });
+  };
+  bindProForm('form-pro-login', 'pro-login-error', 'login');
+  bindProForm('form-pro-register', 'pro-register-error', 'register');
+}
+
+function proShell(activeTab, contentHtml) {
+  const tabs = [
+    ['agenda', 'Agenda'],
+    ['horaires', 'Mes horaires'],
+    ['profil', 'Mon profil'],
+  ];
+  return `
+    <div class="container section">
+      <h2 style="color:var(--navy);margin-bottom:14px">Espace praticien</h2>
+      <nav class="pro-tabs">
+        ${tabs.map(([slug, label]) =>
+          `<a href="#/pro/${slug}" class="pro-tab ${slug === activeTab ? 'active' : ''}">${label}</a>`).join('')}
+      </nav>
+      ${contentHtml}
+    </div>`;
+}
+
+function requireDoctorView() {
+  if (isDoctor()) return true;
+  location.hash = '#/pro';
+  return false;
+}
+
+async function viewProAgenda() {
+  if (!requireDoctorView()) return;
+  const appts = await api('/api/pro/appointments');
+  const now = new Date();
+  const upcoming = appts
+    .filter((a) => a.status === 'confirmed' && parseStart(a.start) >= now)
+    .sort((a, b) => a.start.localeCompare(b.start));
+  const past = appts.filter((a) => !(a.status === 'confirmed' && parseStart(a.start) >= now));
+
+  const card = (a, cancellable) => `
+    <article class="appt-card ${a.status}">
+      <div class="appt-when">
+        <div class="date">${esc(fmtDate(a.start.slice(0, 10)))}</div>
+        <div class="time">${esc(a.start.slice(11))}</div>
+      </div>
+      <div class="appt-patient">
+        <div class="name">🧍 ${esc(a.patient_first_name)} ${esc(a.patient_last_name)}</div>
+        <div class="contact">✉️ ${esc(a.patient_email)}${a.patient_phone ? ` · 📞 ${esc(a.patient_phone)}` : ''}</div>
+        ${a.reason ? `<div class="contact">Motif : ${esc(a.reason)}</div>` : ''}
+      </div>
+      <span class="appt-status ${a.status}">${a.status === 'confirmed' ? 'Confirmé' : 'Annulé'}</span>
+      ${cancellable ? `<button class="btn btn-danger btn-cancel" data-id="${a.id}">Annuler</button>` : ''}
+    </article>`;
+
+  app.innerHTML = proShell('agenda', `
+    ${appts.length === 0 ? `
+      <div class="empty-state"><div class="big">📅</div>Aucun rendez-vous pour le moment.<br>
+      Vérifiez que vos horaires de consultation sont bien renseignés dans l'onglet « Mes horaires ».</div>` : ''}
+    ${upcoming.length ? `<h3 style="margin-bottom:12px">À venir (${upcoming.length})</h3>${upcoming.map((a) => card(a, true)).join('')}` : ''}
+    ${past.length ? `<h3 style="margin:22px 0 12px">Passés ou annulés</h3>${past.map((a) => card(a, false)).join('')}` : ''}
+  `);
+
+  app.querySelectorAll('.btn-cancel').forEach((btn) =>
+    btn.addEventListener('click', async () => {
+      if (!confirm('Annuler ce rendez-vous ? Le patient le verra comme annulé.')) return;
+      try {
+        await api(`/api/pro/appointments/${btn.dataset.id}`, { method: 'DELETE' });
+        toast('Rendez-vous annulé.');
+        viewProAgenda();
+      } catch (e) {
+        toast(e.message, 'error');
+      }
+    })
+  );
+}
+
+async function viewProSchedules() {
+  if (!requireDoctorView()) return;
+  const schedules = await api('/api/pro/schedules');
+  const WEEKDAY_ORDER = [1, 2, 3, 4, 5, 6, 0];
+
+  app.innerHTML = proShell('horaires', `
+    <div class="pro-card">
+      <h3>Mes plages de consultation</h3>
+      <p style="color:var(--muted);font-size:0.85rem;margin-bottom:14px">
+        Les créneaux proposés aux patients sont générés automatiquement à partir de ces plages.
+      </p>
+      ${schedules.length === 0
+        ? '<div class="empty-state" style="padding:30px"><div class="big">🗓</div>Aucune plage horaire : les patients ne peuvent pas réserver.</div>'
+        : `<table class="sched-table">
+            <thead><tr><th>Jour</th><th>De</th><th>À</th><th>Durée créneau</th><th></th></tr></thead>
+            <tbody>
+              ${WEEKDAY_ORDER.flatMap((wd) => schedules.filter((s) => s.weekday === wd)).map((s) => `
+                <tr>
+                  <td>${DAYS[s.weekday]}</td>
+                  <td>${esc(s.start_time)}</td>
+                  <td>${esc(s.end_time)}</td>
+                  <td>${s.slot_minutes} min</td>
+                  <td><button class="btn btn-danger btn-del-sched" data-id="${s.id}">Supprimer</button></td>
+                </tr>`).join('')}
+            </tbody>
+          </table>`}
+      <h3 style="margin-top:10px">Ajouter une plage</h3>
+      <p id="sched-error" class="form-error hidden"></p>
+      <form id="form-sched" class="sched-form">
+        <label>Jour
+          <select name="weekday">
+            ${WEEKDAY_ORDER.map((wd) => `<option value="${wd}">${DAYS[wd]}</option>`).join('')}
+          </select>
+        </label>
+        <label>De <input type="time" name="start_time" value="09:00" required></label>
+        <label>À <input type="time" name="end_time" value="12:30" required></label>
+        <label>Durée créneau (min)
+          <select name="slot_minutes">
+            ${[15, 20, 30, 45, 60].map((m) => `<option value="${m}" ${m === 30 ? 'selected' : ''}>${m} min</option>`).join('')}
+          </select>
+        </label>
+        <button type="submit" class="btn btn-primary">Ajouter</button>
+      </form>
+    </div>`);
+
+  document.getElementById('form-sched').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const body = Object.fromEntries(new FormData(e.target).entries());
+    try {
+      await api('/api/pro/schedules', { method: 'POST', body: JSON.stringify(body) });
+      toast('Plage horaire ajoutée.');
+      viewProSchedules();
+    } catch (err) {
+      const el = document.getElementById('sched-error');
+      el.textContent = err.message;
+      el.classList.remove('hidden');
+    }
+  });
+
+  app.querySelectorAll('.btn-del-sched').forEach((btn) =>
+    btn.addEventListener('click', async () => {
+      if (!confirm('Supprimer cette plage horaire ? Les rendez-vous déjà pris sont conservés.')) return;
+      try {
+        await api(`/api/pro/schedules/${btn.dataset.id}`, { method: 'DELETE' });
+        toast('Plage supprimée.');
+        viewProSchedules();
+      } catch (e) {
+        toast(e.message, 'error');
+      }
+    })
+  );
+}
+
+async function viewProProfile() {
+  if (!requireDoctorView()) return;
+  const { doctor } = await api('/api/pro/me');
+
+  app.innerHTML = proShell('profil', `
+    <div class="pro-card" style="max-width:560px">
+      <h3>${esc(doctor.title)} ${esc(doctor.first_name)} ${esc(doctor.last_name)} — ${esc(doctor.specialty || '')}</h3>
+      <p id="profile-error" class="form-error hidden"></p>
+      <form id="form-profile">
+        <label>Présentation <textarea name="bio" maxlength="1000">${esc(doctor.bio || '')}</textarea></label>
+        <div class="form-row">
+          <label>Tarif (€) <input type="number" name="price" min="5" max="500" value="${doctor.price}"></label>
+          <label>Secteur <input type="text" name="sector" value="${esc(doctor.sector)}"></label>
+        </div>
+        <label>Adresse du cabinet <input type="text" name="address" value="${esc(doctor.address)}"></label>
+        <div class="form-row">
+          <label>Ville <input type="text" name="city" value="${esc(doctor.city)}"></label>
+          <label>Langues <input type="text" name="languages" value="${esc(doctor.languages)}"></label>
+        </div>
+        <button type="submit" class="btn btn-primary">Enregistrer</button>
+      </form>
+    </div>`);
+
+  document.getElementById('form-profile').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const body = Object.fromEntries(new FormData(e.target).entries());
+    try {
+      const data = await api('/api/pro/profile', { method: 'PUT', body: JSON.stringify(body) });
+      setSession(state.token, data.doctor);
+      toast('Profil mis à jour ✅');
+    } catch (err) {
+      const el = document.getElementById('profile-error');
+      el.textContent = err.message;
+      el.classList.remove('hidden');
+    }
+  });
+}
+
 // ---------- Routeur ----------
 
 async function router() {
@@ -418,6 +687,10 @@ async function router() {
     else if (path === '/recherche') await viewSearch(params);
     else if (path.startsWith('/praticien/')) await viewDoctor(path.split('/')[2], params);
     else if (path === '/rendez-vous') await viewAppointments();
+    else if (path === '/pro') await viewPro();
+    else if (path === '/pro/agenda') await viewProAgenda();
+    else if (path === '/pro/horaires') await viewProSchedules();
+    else if (path === '/pro/profil') await viewProProfile();
     else await viewHome();
   } catch (e) {
     app.innerHTML = `<div class="container section"><div class="empty-state"><div class="big">⚠️</div>${esc(e.message)}</div></div>`;
@@ -456,12 +729,10 @@ document.querySelectorAll('.modal-backdrop').forEach((el) =>
 
 // Vérifie que la session stockée est toujours valide
 if (state.token) {
-  api('/api/auth/me')
-    .then((d) => {
-      state.user = d.user;
-      renderNav();
-    })
-    .catch(() => {});
+  const check = isDoctor()
+    ? api('/api/pro/me').then((d) => (state.user = d.doctor))
+    : api('/api/auth/me').then((d) => (state.user = d.user));
+  check.then(renderNav).catch(() => {});
 }
 
 renderNav();

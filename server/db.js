@@ -31,6 +31,8 @@ CREATE TABLE IF NOT EXISTS specialties (
 
 CREATE TABLE IF NOT EXISTS doctors (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
+  email TEXT UNIQUE,
+  password_hash TEXT,
   first_name TEXT NOT NULL,
   last_name TEXT NOT NULL,
   title TEXT NOT NULL DEFAULT 'Dr',
@@ -66,5 +68,13 @@ CREATE TABLE IF NOT EXISTS appointments (
 CREATE UNIQUE INDEX IF NOT EXISTS idx_appt_slot
   ON appointments(doctor_id, start) WHERE status = 'confirmed';
 `);
+
+// Migration pour les bases créées avant l'ajout des comptes praticiens
+const doctorCols = db.prepare('PRAGMA table_info(doctors)').all().map((c) => c.name);
+if (!doctorCols.includes('email')) {
+  db.exec('ALTER TABLE doctors ADD COLUMN email TEXT');
+  db.exec('ALTER TABLE doctors ADD COLUMN password_hash TEXT');
+  db.exec('CREATE UNIQUE INDEX IF NOT EXISTS idx_doctors_email ON doctors(email) WHERE email IS NOT NULL');
+}
 
 export default db;

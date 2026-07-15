@@ -1,8 +1,18 @@
+import bcrypt from 'bcryptjs';
 import db from './db.js';
+
+/** "Élodie Bernard" -> "elodie.bernard@demo.fr" */
+function demoEmail(first, last) {
+  const clean = (s) => s.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+  return `${clean(first)}.${clean(last)}@demo.fr`;
+}
 
 export function seedIfEmpty() {
   const count = db.prepare('SELECT COUNT(*) AS n FROM doctors').get().n;
-  if (count > 0) return;
+  if (count > 0) {
+    backfillDoctorAccounts();
+    return;
+  }
 
   const specialties = [
     ['Médecin généraliste', 'medecin-generaliste', '🩺'],
@@ -62,5 +72,16 @@ export function seedIfEmpty() {
     if (i % 3 === 0) insSched.run(docId, 6, '09:00', '12:00', slot);
   });
 
+  backfillDoctorAccounts();
   console.log(`Base initialisée : ${specialties.length} spécialités, ${doctors.length} praticiens.`);
+  console.log('Comptes praticiens de démo : prenom.nom@demo.fr / demo123 (ex : sophie.martin@demo.fr)');
+}
+
+/** Donne un compte de connexion (email + mot de passe "demo123") aux praticiens qui n'en ont pas. */
+function backfillDoctorAccounts() {
+  const missing = db.prepare('SELECT id, first_name, last_name FROM doctors WHERE email IS NULL').all();
+  if (!missing.length) return;
+  const hash = bcrypt.hashSync('demo123', 10);
+  const upd = db.prepare('UPDATE doctors SET email = ?, password_hash = ? WHERE id = ?');
+  for (const d of missing) upd.run(demoEmail(d.first_name, d.last_name), hash, d.id);
 }

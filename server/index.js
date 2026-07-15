@@ -6,6 +6,7 @@ import db from './db.js';
 import { seedIfEmpty } from './seed.js';
 import { signToken, publicUser, requireAuth } from './auth.js';
 import { availableSlots, isValidSlot, dateKey } from './slots.js';
+import proRouter from './pro.js';
 
 seedIfEmpty();
 
@@ -63,8 +64,11 @@ app.get('/api/cities', (req, res) => {
   res.json(db.prepare('SELECT DISTINCT city FROM doctors ORDER BY city').all().map((r) => r.city));
 });
 
+// Colonnes publiques uniquement : jamais d'email ni de mot de passe de praticien ici
 const DOCTOR_SELECT = `
-  SELECT d.*, s.name AS specialty, s.slug AS specialty_slug, s.icon AS specialty_icon
+  SELECT d.id, d.first_name, d.last_name, d.title, d.specialty_id, d.city, d.address,
+         d.bio, d.price, d.sector, d.languages, d.avatar_color,
+         s.name AS specialty, s.slug AS specialty_slug, s.icon AS specialty_icon
   FROM doctors d JOIN specialties s ON s.id = d.specialty_id`;
 
 app.get('/api/doctors', (req, res) => {
@@ -161,6 +165,10 @@ app.delete('/api/appointments/:id', requireAuth, (req, res) => {
   db.prepare("UPDATE appointments SET status = 'cancelled' WHERE id = ?").run(appt.id);
   res.json(getAppointment(appt.id));
 });
+
+// ---------- Espace praticien ----------
+
+app.use('/api/pro', proRouter);
 
 // ---------- Divers ----------
 
